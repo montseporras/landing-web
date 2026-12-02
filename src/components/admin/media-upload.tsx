@@ -3,12 +3,14 @@
 import { ImageIcon, Loader2, Trash2, Upload } from "lucide-react";
 import Image from "next/image";
 import { useRef, useState } from "react";
-import { adminUploadFile } from "@/lib/admin/actions";
-import { validateUpload } from "@/lib/media";
+import { adminCreateUpload } from "@/lib/admin/actions";
+import { isAudioUrl, validateUpload } from "@/lib/media";
+import { createBrowserClient } from "@/lib/supabase/browser";
 
 /**
- * Subida de archivos al bucket `media`, a través de la server action
- * protegida del panel (la service key nunca llega al navegador).
+ * Subida de archivos al bucket `media` (o `gifts-full`): la server action
+ * protegida del panel valida y firma la subida, y el archivo va directo del
+ * navegador a Supabase (la service key nunca llega al navegador).
  *
  * - Valida tipo y peso en el navegador (feedback inmediato) y de nuevo en
  *   el servidor (seguridad real).
@@ -52,21 +54,45 @@ export function MediaUpload({
   const buttonLabel = label ?? (isImage ? "Subir imagen" : "Subir archivo");
 
   async function uploadOne(file: File): Promise<string | null> {
-    const formData = new FormData();
-    formData.set("file", file);
-    formData.set("folder", folder);
-    formData.set("kind", kind);
-    formData.set("bucket", bucket);
-    const { data, error: uploadError } = await adminUploadFile(formData);
-    if (uploadError || !data) {
-      setError(
-        uploadError === "not_configured"
-          ? "El backend no está configurado (revisá las variables de entorno)."
-          : (uploadError ?? "No se pudo subir el archivo. Intentalo de nuevo."),
-      );
+    const failed = "No se pudo subir el archivo. Intentalo de nuevo.";
+    try {
+      const { data, error: prepareError } = await adminCreateUpload({
+        name: file.name,
+        size: file.size,
+        kind,
+        folder,
+        bucket,
+      });
+      if (prepareError || !data) {
+        setError(
+          prepareError === "not_configured"
+            ? "El backend no está configurado (revisá las variables de entorno)."
+            : prepareError === "no_session"
+              ? "Tu sesión expiró. Recargá la página e ingresá de nuevo."
+              : (prepareError ?? failed),
+        );
+        return null;
+      }
+      const supabase = createBrowserClient();
+      if (!supabase) {
+        setError("El backend no está configurado (revisá las variables de entorno).");
+        return null;
+      }
+      const { error: uploadError } = await supabase.storage
+        .from(data.bucket)
+        .uploadToSignedUrl(data.path, data.token, file, {
+          contentType: file.type || undefined,
+        });
+      if (uploadError) {
+        setError(failed);
+        return null;
+      }
+      return data.url;
+    } catch {
+      // Un corte de red no debe dejar el botón girando para siempre.
+      setError(failed);
       return null;
     }
-    return data;
   }
 
   async function handleFiles(files: File[]) {
@@ -115,6 +141,14 @@ export function MediaUpload({
         <p className="mb-3 truncate rounded-2xl bg-sand-50 px-4 py-2.5 text-xs text-muted">
           {value}
         </p>
+      )}
+      {value && !isImage && bucket === "media" && isAudioUrl(value) && (
+        <audio
+          controls
+          preload="none"
+          src={value}
+          className="mb-3 w-full max-w-sm"
+        />
       )}
 
       <div className="flex items-center gap-2">

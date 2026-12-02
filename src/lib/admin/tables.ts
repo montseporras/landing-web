@@ -83,7 +83,7 @@ const SUBMISSION_STATUS = new Set(["nuevo", "leido", "archivado"]);
 
 /**
  * Ruta dentro del bucket privado "gifts-full" (nunca una URL): la genera
- * `adminUploadFile` (ver `src/lib/admin/actions.ts`), así que solo puede
+ * `adminCreateUpload` (ver `src/lib/admin/actions.ts`), así que solo puede
  * contener los caracteres seguros que ese código produce. Rechaza cualquier
  * intento de "..\/" (recorrido de directorios) o valor con formato ajeno.
  */

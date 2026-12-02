@@ -664,46 +664,61 @@ export async function adminDeleteAllSubmissions(
 
 const UPLOAD_BUCKETS = new Set(["media", "gifts-full"]);
 
-export async function adminUploadFile(
-  formData: FormData,
-): Promise<AdminResult<string>> {
+/**
+ * Prepara una subida DIRECTA del navegador a Supabase Storage.
+ *
+ * Antes el archivo viajaba dentro de la server action, pero en Vercel cada
+ * request a una función tiene un tope de 4,5 MB: cualquier archivo más
+ * pesado (un audio, un PDF largo) se cortaba y la subida quedaba colgada.
+ * Ahora el servidor solo valida (sesión del panel, extensión, peso) y firma
+ * una URL de subida de un solo uso; el archivo va del navegador directo a
+ * Supabase, sin pasar por Vercel. La service key nunca sale del servidor.
+ */
+export async function adminCreateUpload(input: {
+  name: string;
+  size: number;
+  kind: "image" | "file";
+  folder: string;
+  bucket: string;
+}): Promise<
+  AdminResult<{ bucket: string; path: string; token: string; url: string }>
+> {
   const g = await guard();
   if (!g.client) return { data: null, error: g.error };
 
-  const file = formData.get("file");
-  const kind = formData.get("kind") === "image" ? "image" : "file";
+  const kind = input.kind === "image" ? "image" : "file";
   const folder =
-    String(formData.get("folder") ?? "uploads")
+    String(input.folder ?? "uploads")
       .replace(/[^a-z0-9_-]/gi, "")
       .slice(0, 40) || "uploads";
   // "gifts-full" es un bucket PRIVADO (edición completa de regalos en modo
   // "Edición breve + edición completa"); cualquier otro valor cae en "media"
   // (público), el bucket de siempre.
-  const bucketId = formData.get("bucket") === "gifts-full" ? "gifts-full" : "media";
+  const bucketId = input.bucket === "gifts-full" ? "gifts-full" : "media";
   if (!UPLOAD_BUCKETS.has(bucketId)) {
     return { data: null, error: "No se pudo subir el archivo. Intentalo nuevamente." };
   }
 
-  if (!(file instanceof File)) {
+  // Validación estricta en el servidor (extensión + tamaño + no vacío).
+  const name = String(input.name ?? "");
+  const size = Number(input.size);
+  if (!name || !Number.isFinite(size)) {
     return { data: null, error: "No se recibió ningún archivo." };
   }
-
-  // Validación estricta en el servidor (extensión + tamaño + no vacío).
-  const invalid = validateUpload(file, kind);
+  const invalid = validateUpload({ name, size }, kind);
   if (invalid) return { data: null, error: invalid };
 
-  const ext = fileExtension(file.name);
+  const ext = fileExtension(name);
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-  const { error } = await g.client.storage.from(bucketId).upload(path, file, {
-    contentType: file.type || undefined,
-    upsert: false,
-  });
-  if (error) {
+  const { data, error } = await g.client.storage
+    .from(bucketId)
+    .createSignedUploadUrl(path);
+  if (error || !data) {
     // El bucket va en el scope del log (no en el mensaje al usuario) para
     // poder distinguir de un vistazo, ej., un bucket "gifts-full" que
     // todavía no existe (falta correr la migración) de un error transitorio.
-    logError(`adminUploadFile(${bucketId})`, error.message);
+    logError(`adminCreateUpload(${bucketId})`, error?.message ?? "sin URL");
     return {
       data: null,
       error: "No se pudo subir el archivo. Intentalo nuevamente.",
@@ -713,8 +728,13 @@ export async function adminUploadFile(
   // El bucket privado no tiene URL pública: se guarda el PATH tal cual (la
   // edición completa se entrega recién con una URL firmada temporal, ver
   // submitGiftFullEdition en src/lib/actions.ts).
-  if (bucketId === "gifts-full") return { data: path, error: null };
+  const url =
+    bucketId === "gifts-full"
+      ? path
+      : g.client.storage.from("media").getPublicUrl(path).data.publicUrl;
 
-  const { data } = g.client.storage.from("media").getPublicUrl(path);
-  return { data: data.publicUrl, error: null };
+  return {
+    data: { bucket: bucketId, path: data.path, token: data.token, url },
+    error: null,
+  };
 }

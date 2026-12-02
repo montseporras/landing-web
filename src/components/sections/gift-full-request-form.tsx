@@ -3,8 +3,10 @@
 import { Check, Download } from "lucide-react";
 import { useFormState, useFormStatus } from "react-dom";
 import { Honeypot } from "@/components/ui/honeypot";
+import { GiftAudio } from "@/components/sections/gift-access";
 import { Input } from "@/components/ui/input";
 import { submitGiftFullEdition } from "@/lib/actions";
+import { isAudioUrl } from "@/lib/media";
 import type { Gift } from "@/lib/types";
 
 /** Formulario de la edición completa (modo "breve_completo"): pide nombre +
@@ -39,7 +41,12 @@ export function GiftFullRequestForm({ gift }: { gift: Gift }) {
           <Check size={22} aria-hidden />
         </span>
         <p className="mt-4 text-emerald-800">{state.message}</p>
-        {state.fileUrl && (
+        {state.fileUrl && isAudioUrl(state.fileUrl) && (
+          <div className="mt-5">
+            <GiftAudio src={state.fileUrl} />
+          </div>
+        )}
+        {state.fileUrl && !isAudioUrl(state.fileUrl) && (
           <a
             href={state.fileUrl}
             target="_blank"

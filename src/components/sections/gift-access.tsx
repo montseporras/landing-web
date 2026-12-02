@@ -6,6 +6,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { Honeypot } from "@/components/ui/honeypot";
 import { Input } from "@/components/ui/input";
 import { submitGiftLead } from "@/lib/actions";
+import { isAudioUrl } from "@/lib/media";
 import type { Gift } from "@/lib/types";
 
 /**
@@ -20,6 +21,37 @@ import type { Gift } from "@/lib/types";
  * Componente compartido por la grilla de regalos y el regalo destacado de la
  * portada, para no duplicar lógica.
  */
+
+/**
+ * Reproductor para regalos de audio: se escucha ahí mismo en vez de abrir el
+ * archivo en otra pestaña. Debajo queda un enlace discreto para descargarlo.
+ */
+/** Supabase fuerza la descarga (en vez de abrir otra pestaña) con `?download`. */
+function downloadUrl(src: string): string {
+  try {
+    const u = new URL(src);
+    u.searchParams.set("download", "");
+    return u.toString();
+  } catch {
+    return src;
+  }
+}
+
+export function GiftAudio({ src }: { src: string }) {
+  return (
+    <div className="space-y-1.5">
+      <audio controls preload="none" src={src} className="w-full">
+        Tu navegador no puede reproducir este audio.
+      </audio>
+      <a
+        href={downloadUrl(src)}
+        className="block text-center text-xs text-muted underline underline-offset-2 hover:text-ink"
+      >
+        Descargar el audio
+      </a>
+    </div>
+  );
+}
 
 function LeadSubmitButton() {
   const { pending } = useFormStatus();
@@ -49,7 +81,12 @@ function EmailGate({ gift, onDone }: { gift: Gift; onDone?: () => void }) {
         <p className="flex items-center justify-center gap-2 text-sm text-emerald-800">
           <Check size={15} className="flex-none" aria-hidden /> {state.message}
         </p>
-        {state.fileUrl && (
+        {state.fileUrl && isAudioUrl(state.fileUrl) && (
+          <div className="mt-3">
+            <GiftAudio src={state.fileUrl} />
+          </div>
+        )}
+        {state.fileUrl && !isAudioUrl(state.fileUrl) && (
           <a
             href={state.fileUrl}
             target="_blank"
@@ -138,14 +175,18 @@ export function GiftAccessAction({ gift }: { gift: Gift }) {
     }
     return (
       <div className="space-y-2.5">
-        <a
-          href={gift.file_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={btnClass}
-        >
-          <Download size={16} aria-hidden /> Descargar gratuitamente
-        </a>
+        {isAudioUrl(gift.file_url) ? (
+          <GiftAudio src={gift.file_url} />
+        ) : (
+          <a
+            href={gift.file_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={btnClass}
+          >
+            <Download size={16} aria-hidden /> Descargar gratuitamente
+          </a>
+        )}
         <a
           href={`/regalos/completo/${gift.id}`}
           className="block text-center text-xs text-muted underline underline-offset-2 hover:text-ink"
@@ -154,6 +195,10 @@ export function GiftAccessAction({ gift }: { gift: Gift }) {
         </a>
       </div>
     );
+  }
+
+  if (access === "directo" && isAudioUrl(gift.file_url)) {
+    return <GiftAudio src={gift.file_url!} />;
   }
 
   if (externalUrl) {

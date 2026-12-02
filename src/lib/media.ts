@@ -7,7 +7,12 @@
  */
 
 export const MAX_IMAGE_MB = 8;
-export const MAX_FILE_MB = 25;
+/**
+ * 50 MB es el máximo por archivo del plan gratuito de Supabase. Los archivos
+ * suben directo del navegador a Supabase (ver adminCreateUpload), así que el
+ * tope de 4,5 MB por request de Vercel ya no aplica.
+ */
+export const MAX_FILE_MB = 50;
 
 export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "avif", "gif"];
 
@@ -32,6 +37,24 @@ export const FILE_EXTENSIONS = [
 
 export function fileExtension(name: string): string {
   return name.split(".").pop()?.toLowerCase() ?? "";
+}
+
+export const AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg"];
+
+/**
+ * ¿La URL apunta a un audio? Se mira la extensión del path (ignorando el
+ * `?token=…` de las URLs firmadas) para mostrar un reproductor en vez de
+ * abrir el archivo en otra pestaña.
+ */
+export function isAudioUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    // no es una URL absoluta: se usa tal cual
+  }
+  return AUDIO_EXTENSIONS.includes(fileExtension(path));
 }
 
 /**
